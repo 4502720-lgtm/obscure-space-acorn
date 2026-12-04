@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rayonnage</string>
+    <string name="title_activity_main">Rayonnage</string>
+    <string name="package_name">com.rayonnage.app</string>
+    <string name="custom_url_scheme">com.rayonnage.app</string>
+</resources>
