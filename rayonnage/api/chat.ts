@@ -38,7 +38,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
 `;
 
   try {
-    const response = await fetch('https://openrouter.ai', {
+    const url = 'https://openrouter.ai' + '/api/v1/chat/completions';
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
