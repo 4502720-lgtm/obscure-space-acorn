@@ -7,6 +7,7 @@ import { BarcodeScanner } from './components/BarcodeScanner';
 import { AuthScreen } from './components/AuthScreen';
 import { BookDetailModal, type Book } from './components/BookDetailModal';
 import { AddBookModal } from './components/AddBookModal';
+import { ChatWidget } from './components/ChatWidget';
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -200,6 +201,12 @@ export default function App() {
           onUpdated={fetchBooks}
         />
       )}
+      <ChatWidget
+  userId={session.user.id}
+  books={books}
+  onRefresh={fetchBooks}
+  onFilterChange={setFilter}
+/>
     </div>
   );
 }
