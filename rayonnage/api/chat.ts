@@ -5,6 +5,13 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Méthode non autorisée' });
   }
 
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(200).json({
+      reponse: "Erreur : La clé OPENROUTER_API_KEY est manquante sur Vercel (pense à redéployer après l'avoir ajoutée).",
+      action: "NONE"
+    });
+  }
+
   const { message, livres } = req.body;
 
   const systemPrompt = `
@@ -15,7 +22,7 @@ ${JSON.stringify(livres)}
 Les statuts possibles sont : "to_read" (À lire), "reading" (En cours), "finished" (Lu), "wishlist" (Envies).
 
 Tu peux aider l'utilisateur à chercher des infos, ajouter un livre, changer le statut/note d'un livre, supprimer un livre ou filtrer l'affichage.
-Réponds UNIQUEMENT au format JSON strict suivant, sans aucun texte autour :
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
 {
   "reponse": "Ta réponse naturelle, chaleureuse et concise en français",
   "action": "NONE" | "AJOUTER" | "MODIFIER" | "SUPPRIMER" | "FILTRER",
@@ -38,8 +45,7 @@ Réponds UNIQUEMENT au format JSON strict suivant, sans aucun texte autour :
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'meta-llama/llama-3.3-70b-instruct:free',
-        response_format: { type: 'json_object' },
+        model: 'openrouter/free',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: message }
@@ -48,11 +54,23 @@ Réponds UNIQUEMENT au format JSON strict suivant, sans aucun texte autour :
     });
 
     const data = await response.json();
-    const resultat = JSON.parse(data.choices[0].message.content);
+
+    if (!response.ok || data.error) {
+      return res.status(200).json({
+        reponse: `Erreur OpenRouter : ${data.error?.message || response.statusText}`,
+        action: "NONE"
+      });
+    }
+
+    let rawContent = data.choices?.[0]?.message?.content || '';
+    // Nettoie d'éventuels blocs ```json ... ```
+    rawContent = rawContent.replace(/```json/gi, '').replace(/```/g, '').trim();
+
+    const resultat = JSON.parse(rawContent);
     res.status(200).json(resultat);
-  } catch (error) {
-    res.status(500).json({
-      reponse: "Désolé, je rencontre un problème de connexion avec l'IA.",
+  } catch (error: any) {
+    res.status(200).json({
+      reponse: `Erreur technique : ${error.message || 'Problème inconnu'}`,
       action: "NONE"
     });
   }
