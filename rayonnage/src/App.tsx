@@ -8,8 +8,12 @@ import { AuthScreen } from './components/AuthScreen';
 import { BookDetailModal, type Book } from './components/BookDetailModal';
 import { AddBookModal } from './components/AddBookModal';
 import { ChatWidget } from './components/ChatWidget';
+import { ToolbarActions } from './components/ToolbarActions';
+import { SharedLibraryView } from './components/SharedLibraryView';
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState(false);
+  const shareParam = new URLSearchParams(window.location.search).get('share');
   const [session, setSession] = useState<Session | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -65,7 +69,17 @@ export default function App() {
       return new Date(b.added_at).getTime() - new Date(a.added_at).getTime();
     });
   }, [books, filter, sortBy]);
-
+if (shareParam) {
+  return (
+    <SharedLibraryView
+      encodedData={shareParam}
+      onExitShare={() => {
+        window.history.replaceState({}, '', window.location.pathname);
+        window.location.reload();
+      }}
+    />
+  );
+}
   if (!session) return <AuthScreen />;
 
   const counts = {
@@ -76,17 +90,26 @@ export default function App() {
     wishlist: books.filter((b) => b.status === 'wishlist').length,
   };
 
-  return (
-    <div className="min-h-screen bg-[#FAF9F6] text-stone-800">
-      <header className="max-w-5xl mx-auto px-6 pt-10 pb-6 flex items-end justify-between">
+   return (
+    <div className={`min-h-screen transition-colors ${darkMode ? 'bg-stone-950 text-stone-100' : 'bg-[#FAF9F6] text-stone-800'}`}>
+      <header className="max-w-5xl mx-auto px-6 pt-10 pb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-widest text-stone-400 mb-1">Bibliothèque personnelle</p>
-          <h1 className="text-4xl font-serif font-bold text-stone-900">Rayonnage</h1>
+          <h1 className={`text-4xl font-serif font-bold ${darkMode ? 'text-white' : 'text-stone-900'}`}>Rayonnage</h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <ToolbarActions
+            books={books}
+            darkMode={darkMode}
+            onToggleDark={() => setDarkMode(!darkMode)}
+          />
           <button
             onClick={() => setIsAddOpen(true)}
-            className="flex items-center gap-2 bg-stone-900 text-white px-4 py-2.5 rounded-full text-sm font-medium hover:bg-stone-800"
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium ${
+              darkMode
+                ? 'bg-white text-stone-900 hover:bg-stone-200'
+                : 'bg-stone-900 text-white hover:bg-stone-800'
+            }`}
           >
             <Plus size={18} />
             <span>Ajouter</span>
@@ -94,7 +117,11 @@ export default function App() {
           <button
             onClick={() => supabase.auth.signOut()}
             title="Déconnexion"
-            className="p-2.5 text-stone-500 hover:text-stone-900 rounded-full hover:bg-stone-200/60"
+            className={`p-2.5 rounded-full transition-colors ${
+              darkMode
+                ? 'text-stone-400 hover:text-white hover:bg-stone-800'
+                : 'text-stone-500 hover:text-stone-900 hover:bg-stone-200/60'
+            }`}
           >
             <LogOut size={18} />
           </button>
