@@ -17,15 +17,14 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
     {
       role: 'assistant',
-      text: 'Bonjour ! Je peux chercher dans ta bibliothèque, ajouter un livre, changer un statut ou filtrer tes étagères.',
+      text: 'Bonjour ! Je connais tes statistiques et tes coups de cœur. Demande-moi une recommandation, tes stats ou d’ajouter un livre !',
     },
   ]);
 
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
+  async function sendMessage(textToSend: string) {
+    if (!textToSend.trim() || loading) return;
 
-    const userMsg = input.trim();
+    const userMsg = textToSend.trim();
     setInput('');
     setMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
     setLoading(true);
@@ -56,6 +55,8 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
             authors: data.donnees.authors || [],
             status: data.donnees.status || 'to_read',
             rating: data.donnees.rating || 0,
+            cover_url: data.donnees.cover_url || null,
+            dominant_color: data.donnees.dominant_color || '#57534e',
           },
         ]);
         await onRefresh();
@@ -80,6 +81,17 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
     }
   }
 
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    sendMessage(input);
+  }
+
+  const quickPrompts = [
+    { label: '📊 Mes stats', prompt: 'Fais-moi un résumé complet de mes statistiques de lecture.' },
+    { label: '💡 Recommandations', prompt: 'Recommande-moi 3 livres selon mes livres les mieux notés.' },
+    { label: '📖 En cours', prompt: 'Affiche uniquement mes livres en cours de lecture.' },
+  ];
+
   return (
     <div className="fixed bottom-6 right-6 z-50">
       {isOpen ? (
@@ -98,7 +110,7 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
             {messages.map((m, idx) => (
               <div
                 key={idx}
-                className={`text-sm px-3.5 py-2.5 rounded-2xl max-w-[85%] ${
+                className={`text-sm px-3.5 py-2.5 rounded-2xl max-w-[85%] whitespace-pre-line ${
                   m.role === 'user'
                     ? 'bg-stone-900 text-white self-end rounded-br-sm'
                     : 'bg-white border border-stone-200 text-stone-800 self-start rounded-bl-sm shadow-sm'
@@ -110,12 +122,26 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
             {loading && <div className="text-xs text-stone-400 italic">Réflexion en cours...</div>}
           </div>
 
-          <form onSubmit={handleSend} className="p-2.5 bg-white border-t border-stone-200 flex gap-2">
+          <div className="px-3 py-2 bg-[#FAF9F6] border-t border-stone-200/70 flex gap-1.5 overflow-x-auto">
+            {quickPrompts.map((qp, idx) => (
+              <button
+                key={idx}
+                type="button"
+                disabled={loading}
+                onClick={() => sendMessage(qp.prompt)}
+                className="text-xs whitespace-nowrap bg-white border border-stone-200 text-stone-700 px-2.5 py-1 rounded-full hover:bg-stone-100 disabled:opacity-50"
+              >
+                {qp.label}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleFormSubmit} className="p-2.5 bg-white border-t border-stone-200 flex gap-2">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ex: Passe Dune en cours..."
+              placeholder="Ajoute un livre, demande une reco..."
               className="flex-1 text-sm bg-stone-100 rounded-full px-3.5 py-2 focus:outline-none"
             />
             <button
@@ -130,7 +156,7 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
       ) : (
         <button
           onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 bg-stone-900 text-white px-4 py-3 rounded-full shadow-lg hover:bg-stone-800"
+          className="flex items-center gap-2 bg-stone-900 text-white px-4 py-3 rounded-full shadow-lg hover:bg-stone-800 transition-transform hover:scale-105"
         >
           <Sparkles size={18} className="text-amber-300" />
           <span className="text-sm font-medium">Assistant</span>
