@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Sparkles, Send, X } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Sparkles, Send, X, Mic, MicOff } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import type { Book } from './BookDetailModal';
 
@@ -14,17 +14,57 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
     {
       role: 'assistant',
-      text: 'Bonjour ! Je connais tes statistiques et tes coups de cœur. Demande-moi une recommandation, tes stats ou d’ajouter un livre !',
+      text: 'Bonjour ! Je connais tes statistiques et tes coups de cœur. Tu peux aussi utiliser le micro pour me parler !',
     },
   ]);
+
+  function toggleVoice() {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      alert("La reconnaissance vocale n'est pas supportée sur ce navigateur (essaie Chrome ou Safari).");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'fr-FR';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => setIsListening(true);
+
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript;
+      if (transcript) {
+        sendMessage(transcript);
+      }
+    };
+
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  }
 
   async function sendMessage(textToSend: string) {
     if (!textToSend.trim() || loading) return;
 
     const userMsg = textToSend.trim();
+    const currentHistory = [...messages];
     setInput('');
     setMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
     setLoading(true);
@@ -41,7 +81,11 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userMsg, livres: livresSimplifies }),
+        body: JSON.stringify({
+          message: userMsg,
+          livres: livresSimplifies,
+          historique: currentHistory,
+        }),
       });
 
       const data = await res.json();
@@ -120,6 +164,11 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
               </div>
             ))}
             {loading && <div className="text-xs text-stone-400 italic">Réflexion en cours...</div>}
+            {isListening && (
+              <div className="text-xs text-red-600 font-medium animate-pulse">
+                🎙️ Parle maintenant, je t'écoute...
+              </div>
+            )}
           </div>
 
           <div className="px-3 py-2 bg-[#FAF9F6] border-t border-stone-200/70 flex gap-1.5 overflow-x-auto">
@@ -136,12 +185,25 @@ export function ChatWidget({ userId, books, onRefresh, onFilterChange }: ChatWid
             ))}
           </div>
 
-          <form onSubmit={handleFormSubmit} className="p-2.5 bg-white border-t border-stone-200 flex gap-2">
+          <form onSubmit={handleFormSubmit} className="p-2.5 bg-white border-t border-stone-200 flex gap-1.5 items-center">
+            <button
+              type="button"
+              onClick={toggleVoice}
+              disabled={loading}
+              title="Dicter un message"
+              className={`p-2 rounded-full transition-colors ${
+                isListening
+                  ? 'bg-red-600 text-white animate-pulse'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              {isListening ? <MicOff size={16} /> : <Mic size={16} />}
+            </button>
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ajoute un livre, demande une reco..."
+              placeholder={isListening ? 'Écoute en cours...' : 'Écris ou dicte ta demande...'}
               className="flex-1 text-sm bg-stone-100 rounded-full px-3.5 py-2 focus:outline-none"
             />
             <button

@@ -12,10 +12,9 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  const { message, livres } = req.body;
+  const { message, livres, historique } = req.body;
   const listeLivres = Array.isArray(livres) ? livres : [];
 
-  // Calcul automatique des statistiques de lecture
   const lus = listeLivres.filter((l: any) => l.status === 'finished');
   const notes = lus.filter((l: any) => l.rating > 0).map((l: any) => l.rating);
   const moyenne = notes.length > 0
@@ -44,8 +43,9 @@ Les statuts possibles sont : "to_read" (À lire), "reading" (En cours), "finishe
 
 Tes capacités :
 1. Répondre aux questions sur les statistiques de lecture ou chercher un livre.
-2. Faire des recommandations personnalisées basées sur ses coups de cœur (livres notés 4 ou 5 étoiles) et ses auteurs.
-3. Ajouter, modifier (statut ou note de 1 à 5), supprimer un livre ou filtrer les étagères.
+2. Faire des recommandations personnalisées basées sur ses coups de cœur (livres notés 4 ou 5 étoiles).
+3. Te souvenir du contexte de la conversation (si l'utilisateur dit "ajoute le premier" ou "passe-le en lu", réfère-toi aux messages précédents).
+4. Ajouter, modifier (statut ou note de 1 à 5), supprimer un livre ou filtrer les étagères.
 
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
 {
@@ -62,6 +62,14 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
 }
 `;
 
+  // Conversion des 6 derniers messages pour la mémoire de conversation
+  const conversationHistory = Array.isArray(historique)
+    ? historique.slice(-6).map((m: any) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.text
+      }))
+    : [];
+
   try {
     const openrouterUrl = 'https://openrouter.ai' + '/api/v1/chat/completions';
     const response = await fetch(openrouterUrl, {
@@ -74,6 +82,7 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
         model: 'openrouter/free',
         messages: [
           { role: 'system', content: systemPrompt },
+          ...conversationHistory,
           { role: 'user', content: message }
         ],
       }),
@@ -111,11 +120,10 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni balise autour :
             resultat.donnees.cover_url = thumb.replace('http://', 'https://');
           }
         }
-        // Palette de couleurs élégantes pour la couverture par défaut
         const palette = ['#78350f', '#1e3a8a', '#14532d', '#581c87', '#881337', '#334155'];
         resultat.donnees.dominant_color = palette[Math.floor(Math.random() * palette.length)];
       } catch {
-        // Si Google Books échoue, on garde les infos de base sans bloquer l'ajout
+        // Ignore si Google Books ne répond pas
       }
     }
 
