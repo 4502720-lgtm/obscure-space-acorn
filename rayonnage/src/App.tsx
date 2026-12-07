@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Plus, BookOpen, LogOut, Star } from 'lucide-react';
+import { Plus, BookOpen, LogOut, Star, Shield } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import { fetchBookByISBN } from './services/bookService';
 import { BarcodeScanner } from './components/BarcodeScanner';
@@ -10,10 +10,9 @@ import { AddBookModal } from './components/AddBookModal';
 import { ChatWidget } from './components/ChatWidget';
 import { ToolbarActions } from './components/ToolbarActions';
 import { SharedLibraryView } from './components/SharedLibraryView';
+import { AdminPanel } from './components/AdminPanel';
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState(false);
-  const shareParam = new URLSearchParams(window.location.search).get('share');
   const [session, setSession] = useState<Session | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -21,6 +20,11 @@ export default function App() {
   const [sortBy, setSortBy] = useState<'recent' | 'color' | 'title'>('recent');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+
+  const shareParam = new URLSearchParams(window.location.search).get('share');
+  const isAdmin = session?.user?.email === 'edgamer3013@gmail.com';
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
@@ -69,17 +73,19 @@ export default function App() {
       return new Date(b.added_at).getTime() - new Date(a.added_at).getTime();
     });
   }, [books, filter, sortBy]);
-if (shareParam) {
-  return (
-    <SharedLibraryView
-      encodedData={shareParam}
-      onExitShare={() => {
-        window.history.replaceState({}, '', window.location.pathname);
-        window.location.reload();
-      }}
-    />
-  );
-}
+
+  if (shareParam) {
+    return (
+      <SharedLibraryView
+        encodedData={shareParam}
+        onExitShare={() => {
+          window.history.replaceState({}, '', window.location.pathname);
+          window.location.reload();
+        }}
+      />
+    );
+  }
+
   if (!session) return <AuthScreen />;
 
   const counts = {
@@ -90,7 +96,7 @@ if (shareParam) {
     wishlist: books.filter((b) => b.status === 'wishlist').length,
   };
 
-   return (
+return (
     <div className={`min-h-screen transition-colors ${darkMode ? 'bg-stone-950 text-stone-100' : 'bg-[#FAF9F6] text-stone-800'}`}>
       <header className="max-w-5xl mx-auto px-6 pt-10 pb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -98,6 +104,15 @@ if (shareParam) {
           <h1 className={`text-4xl font-serif font-bold ${darkMode ? 'text-white' : 'text-stone-900'}`}>Rayonnage</h1>
         </div>
         <div className="flex items-center gap-2 sm:gap-3">
+          {isAdmin && (
+            <button
+              onClick={() => setIsAdminOpen(true)}
+              title="Mode Administrateur"
+              className="p-2.5 rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 transition-colors"
+            >
+              <Shield size={18} />
+            </button>
+          )}
           <ToolbarActions
             books={books}
             darkMode={darkMode}
@@ -128,7 +143,7 @@ if (shareParam) {
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-6 pb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200/80">
+      <div className={`max-w-5xl mx-auto px-6 pb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b ${darkMode ? 'border-stone-800' : 'border-stone-200/80'}`}>
         <div className="flex flex-wrap gap-2">
           {[
             { id: 'all', label: 'Tous', count: counts.all },
@@ -141,7 +156,13 @@ if (shareParam) {
               key={tab.id}
               onClick={() => setFilter(tab.id as any)}
               className={`px-3.5 py-1.5 rounded-full text-sm flex items-center gap-1.5 ${
-                filter === tab.id ? 'bg-stone-800 text-white font-medium' : 'bg-stone-200/60 text-stone-600'
+                filter === tab.id
+                  ? darkMode
+                    ? 'bg-white text-stone-900 font-medium'
+                    : 'bg-stone-800 text-white font-medium'
+                  : darkMode
+                  ? 'bg-stone-800 text-stone-300'
+                  : 'bg-stone-200/60 text-stone-600'
               }`}
             >
               <span>{tab.label}</span>
@@ -160,7 +181,11 @@ if (shareParam) {
               key={sort.id}
               onClick={() => setSortBy(sort.id as any)}
               className={`px-2.5 py-1 rounded-md ${
-                sortBy === sort.id ? 'bg-stone-200/80 text-stone-900 font-medium' : ''
+                sortBy === sort.id
+                  ? darkMode
+                    ? 'bg-stone-800 text-white font-medium'
+                    : 'bg-stone-200/80 text-stone-900 font-medium'
+                  : ''
               }`}
             >
               {sort.label}
@@ -169,7 +194,7 @@ if (shareParam) {
         </div>
       </div>
 
-      <main className="max-w-5xl mx-auto px-6 py-8">
+      <main className="max-w-5xl mx-auto px-6 py-8 pb-24">
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-6">
           {displayedBooks.map((book) => (
             <div
@@ -196,7 +221,9 @@ if (shareParam) {
                   </div>
                 )}
               </div>
-              <h3 className="mt-2.5 text-sm font-medium text-stone-900 line-clamp-1">{book.title}</h3>
+              <h3 className={`mt-2.5 text-sm font-medium line-clamp-1 ${darkMode ? 'text-stone-100' : 'text-stone-900'}`}>
+                {book.title}
+              </h3>
               <p className="text-xs text-stone-500 line-clamp-1">{book.authors?.join(', ')}</p>
             </div>
           ))}
@@ -228,12 +255,20 @@ if (shareParam) {
           onUpdated={fetchBooks}
         />
       )}
+
+      {isAdmin && isAdminOpen && session.user.email && (
+        <AdminPanel
+          adminEmail={session.user.email}
+          onClose={() => setIsAdminOpen(false)}
+        />
+      )}
+
       <ChatWidget
-  userId={session.user.id}
-  books={books}
-  onRefresh={fetchBooks}
-  onFilterChange={setFilter}
-/>
+        userId={session.user.id}
+        books={books}
+        onRefresh={fetchBooks}
+        onFilterChange={setFilter}
+      />
     </div>
   );
 }
