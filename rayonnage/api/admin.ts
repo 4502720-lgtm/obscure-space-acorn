@@ -33,7 +33,7 @@ export default async function handler(req: any, res: any) {
 
   const repo = (process.env.GITHUB_REPO || '').trim();
   const token = (process.env.GITHUB_TOKEN || '').trim();
-  const ghBase = ['https://', 'https://github.com'].join('');
+  const ghBase = ['https://', 'api.', 'github.com'].join('');
   const ghApi = `${ghBase}/repos/${repo}`;
   const ghHeaders = {
     Authorization: `Bearer ${token}`,
