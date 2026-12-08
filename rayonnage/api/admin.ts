@@ -33,7 +33,8 @@ export default async function handler(req: any, res: any) {
 
   const repo = (process.env.GITHUB_REPO || '').trim();
   const token = (process.env.GITHUB_TOKEN || '').trim();
-  const ghApi = 'https://github.com' + `/repos/${repo}`;
+  const ghBase = ['https://', 'https://github.com'].join('');
+  const ghApi = `${ghBase}/repos/${repo}`;
   const ghHeaders = {
     Authorization: `Bearer ${token}`,
     Accept: 'application/vnd.github.v3+json',
@@ -73,7 +74,7 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ success: true });
     }
 
-    // 4. Lister les fichiers du projet sur GitHub (détecte automatiquement la branche principale)
+    // 4. Lister les fichiers du projet sur GitHub
     if (action === 'LIST_FILES') {
       if (!token || !repo) {
         return res.status(200).json({ files: [], error: 'GITHUB_TOKEN ou GITHUB_REPO manquant sur Vercel.' });
@@ -87,46 +88,75 @@ export default async function handler(req: any, res: any) {
       const treeRes = await fetch(`${ghApi}/git/trees/${branch}?recursive=1`, { headers: ghHeaders });
       const treeData = await treeRes.json();
       const files = (treeData.tree || [])
-        .filter((f: any) => f.type === 'blob')
+        .filter((f: any) => f.type === 'blob' && !f.path.includes('node_modules') && !f.path.includes('package-lock.json'))
         .map((f: any) => f.path);
       return res.status(200).json({ files });
     }
 
-    // 5. IA Copilote Dev connectée à GitHub
+    // 5. IA Copilote Dev (Mode Fichier Unique OU Mode Tous les Fichiers)
     if (action === 'DEV_AI' && devPrompt) {
       if (!token || !repo) {
         return res.status(200).json({ reply: 'Erreur : GITHUB_TOKEN ou GITHUB_REPO manquant sur Vercel.' });
       }
 
-      let fileContent = '';
-      let fileSha = '';
-      if (targetFile) {
+      let contextCode = '';
+      const shaMap: Record<string, string> = {};
+
+      if (targetFile === 'ALL') {
+        // Récupère l'arbre complet et lit tous les fichiers de code du dossier rayonnage
+        const repoInfoRes = await fetch(ghApi, { headers: ghHeaders });
+        const repoInfo = await repoInfoRes.json();
+        const branch = repoInfo.default_branch || 'main';
+        const treeRes = await fetch(`${ghApi}/git/trees/${branch}?recursive=1`, { headers: ghHeaders });
+        const treeData = await treeRes.json();
+
+        const codeFiles = (treeData.tree || [])
+          .filter(
+            (f: any) =>
+              f.type === 'blob' &&
+              f.path.startsWith('rayonnage/') &&
+              /\.(tsx?|css|json|html)$/.test(f.path) &&
+              !f.path.includes('package-lock.json')
+          )
+          .slice(0, 15); // Limite de sécurité pour ne pas dépasser la mémoire du modèle gratuit
+
+        for (const f of codeFiles) {
+          const fRes = await fetch(`${ghApi}/contents/${f.path}`, { headers: ghHeaders });
+          if (fRes.ok) {
+            const fData = await fRes.json();
+            shaMap[f.path] = fData.sha;
+            const decoded = Buffer.from(fData.content, 'base64').toString('utf-8');
+            contextCode += `\n--- FICHIER: ${f.path} ---\n${decoded}\n`;
+          }
+        }
+      } else if (targetFile) {
         const fileRes = await fetch(`${ghApi}/contents/${targetFile}`, { headers: ghHeaders });
         if (fileRes.ok) {
           const fileData = await fileRes.json();
-          fileSha = fileData.sha;
-          fileContent = Buffer.from(fileData.content, 'base64').toString('utf-8');
+          shaMap[targetFile] = fileData.sha;
+          const decoded = Buffer.from(fileData.content, 'base64').toString('utf-8');
+          contextCode = `\n--- FICHIER: ${targetFile} ---\n${decoded}\n`;
         } else {
           const err = await fileRes.json();
-          return res.status(200).json({ reply: `Impossible de lire ${targetFile} sur GitHub : ${err.message}` });
+          return res.status(200).json({ reply: `Impossible de lire ${targetFile} : ${err.message}` });
         }
       }
 
-      // On utilise un séparateur unique plutôt que du JSON pour éviter les erreurs d'échappement de code
       const systemPrompt = `
-Tu es l'architecte IA autonome de "Rayonnage" connecté au dépôt GitHub (${repo}).
-${targetFile ? `Fichier sélectionné : "${targetFile}"\nContenu actuel :\n${fileContent}` : 'Aucun fichier sélectionné.'}
+Tu es l'architecte IA autonome de "Rayonnage" connecté directement au dépôt GitHub (${repo}).
+${contextCode ? `Voici le code source actuel du projet :\n${contextCode}` : 'Aucun fichier sélectionné.'}
 
-Si l'utilisateur demande de modifier ou créer le fichier sélectionné, réponds EXACTEMENT avec cette structure :
-EXPLICATION: [Ton explication courte en français]
-===CODE_START===
-[LE CODE COMPLET DU FICHIER MIS À JOUR, SANS BALISES MARKDOWN]
-===CODE_END===
+Si l'utilisateur demande de modifier ou créer un ou plusieurs fichiers, réponds EXACTEMENT avec ce format (tu peux inclure plusieurs blocs ===FILE:...=== si plusieurs fichiers doivent être modifiés ou créés) :
 
-Sinon, réponds simplement avec ton conseil technique.
+EXPLICATION: [Ton explication claire en français des changements effectués]
+===FILE: chemin/exact/du/fichier.tsx===
+[CODE COMPLET DU FICHIER SANS BALISES MARKDOWN]
+===END_FILE===
+
+Si c'est une simple question sans modification de code, réponds normalement en français.
 `;
 
-      const openrouterUrl = 'https://openrouter.ai' + '/api/v1/chat/completions';
+      const openrouterUrl = ['https://', 'openrouter.ai', '/api/v1/chat/completions'].join('');
       const aiRes = await fetch(openrouterUrl, {
         method: 'POST',
         headers: {
@@ -148,36 +178,56 @@ Sinon, réponds simplement avec ton conseil technique.
       }
 
       const rawText = aiData.choices?.[0]?.message?.content || '';
-      const codeMatch = rawText.match(/===CODE_START===([\s\S]*?)===CODE_END===/);
+      const fileRegex = /===FILE:\s*([^\n=]+)===\n([\s\S]*?)===END_FILE===/g;
+      const matches = [...rawText.matchAll(fileRegex)];
 
-      if (codeMatch && targetFile) {
-        let newCode = codeMatch[1].trim();
-        // Retire d'éventuelles balises ```tsx ou ``` au début et à la fin
-        newCode = newCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      if (matches.length > 0) {
+        const updatedFiles: string[] = [];
+        const errors: string[] = [];
 
-        const explication = rawText.split('===CODE_START===')[0].replace('EXPLICATION:', '').trim();
+        for (const match of matches) {
+          const filePath = match[1].trim();
+          let newCode = match[2].trim();
+          newCode = newCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
 
-        const encodedContent = Buffer.from(newCode, 'utf-8').toString('base64');
-        const commitRes = await fetch(`${ghApi}/contents/${targetFile}`, {
-          method: 'PUT',
-          headers: ghHeaders,
-          body: JSON.stringify({
-            message: `IA Admin: mise à jour de ${targetFile}`,
-            content: encodedContent,
-            sha: fileSha || undefined,
-          }),
-        });
+          // Récupère le SHA si c'est un fichier existant non encore dans shaMap
+          let currentSha = shaMap[filePath];
+          if (!currentSha) {
+            const checkRes = await fetch(`${ghApi}/contents/${filePath}`, { headers: ghHeaders });
+            if (checkRes.ok) {
+              const checkData = await checkRes.json();
+              currentSha = checkData.sha;
+            }
+          }
 
-        const commitData = await commitRes.json();
-        if (commitRes.ok) {
-          return res.status(200).json({
-            reply: `✅ Fichier "${targetFile}" modifié et poussé sur GitHub !\n\n${explication}`,
+          const encodedContent = Buffer.from(newCode, 'utf-8').toString('base64');
+          const commitRes = await fetch(`${ghApi}/contents/${filePath}`, {
+            method: 'PUT',
+            headers: ghHeaders,
+            body: JSON.stringify({
+              message: `IA Admin: mise à jour de ${filePath}`,
+              content: encodedContent,
+              sha: currentSha || undefined,
+            }),
           });
-        } else {
-          return res.status(200).json({
-            reply: `❌ Échec du push GitHub (${commitRes.status}) : ${commitData.message}`,
-          });
+
+          if (commitRes.ok) {
+            updatedFiles.push(filePath);
+          } else {
+            const errData = await commitRes.json();
+            errors.push(`${filePath}: ${errData.message}`);
+          }
         }
+
+        const explication = rawText.split('===FILE:')[0].replace('EXPLICATION:', '').trim();
+        let summary = '';
+        if (updatedFiles.length > 0) {
+          summary += `✅ Fichiers mis à jour sur GitHub :\n• ${updatedFiles.join('\n• ')}\n\n`;
+        }
+        if (errors.length > 0) {
+          summary += `❌ Erreurs :\n• ${errors.join('\n• ')}\n\n`;
+        }
+        return res.status(200).json({ reply: `${summary}${explication}` });
       }
 
       return res.status(200).json({ reply: rawText });
@@ -188,4 +238,3 @@ Sinon, réponds simplement avec ton conseil technique.
     return res.status(200).json({ reply: `Erreur technique : ${err.message}` });
   }
 }
-
