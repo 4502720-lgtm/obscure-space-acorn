@@ -1,9 +1,29 @@
-import { useEffect, useState } from 'react';
-import { Shield, Trash2, BookOpen, Code2, X, Send, Users, FileCode } from 'lucide-react';
+import { useEffect, useState, useRef } from 'react';
+import {
+  Shield,
+  Trash2,
+  BookOpen,
+  Code2,
+  X,
+  Send,
+  Users,
+  FileCode,
+  Mic,
+  MicOff,
+  Sparkles,
+  RefreshCw,
+  Wand2,
+} from 'lucide-react';
 
 interface AdminPanelProps {
   adminEmail: string;
   onClose: () => void;
+}
+
+interface DevIdea {
+  titre: string;
+  description: string;
+  promptTechnique: string;
 }
 
 export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
@@ -13,19 +33,27 @@ export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
   const [userBooks, setUserBooks] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // États pour l'IA Dev + Idées auto + Voix
   const [repoFiles, setRepoFiles] = useState<string[]>([]);
-  const [targetFile, setTargetFile] = useState<string>('');
+  const [targetFile, setTargetFile] = useState<string>('ALL');
   const [devInput, setDevInput] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  const [currentIdea, setCurrentIdea] = useState<DevIdea | null>(null);
+  const [loadingIdea, setLoadingIdea] = useState(false);
+
   const [devMessages, setDevMessages] = useState<{ role: 'user' | 'ai'; text: string }[]>([
     {
       role: 'ai',
-      text: 'IA connectée à GitHub ! Sélectionne un fichier ci-dessus et dis-moi quelle modification tu veux que je code et déploie automatiquement.',
+      text: 'IA connectée à GitHub ! Clique sur « Faire » pour exécuter l’idée proposée, ou dicte/écris ta propre demande.',
     },
   ]);
 
   useEffect(() => {
     loadUsers();
     loadFiles();
+    fetchNextIdea();
   }, []);
 
   async function callAdminApi(payload: any) {
@@ -49,6 +77,18 @@ export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
     if (data.files) setRepoFiles(data.files);
   }
 
+  async function fetchNextIdea() {
+    setLoadingIdea(true);
+    try {
+      const data = await callAdminApi({ action: 'SUGGEST_IDEA' });
+      if (data.idea) setCurrentIdea(data.idea);
+    } catch {
+      // Ignore silencieusement
+    } finally {
+      setLoadingIdea(false);
+    }
+  }
+
   async function handleInspectUser(user: any) {
     setSelectedUser(user);
     setUserBooks([]);
@@ -67,24 +107,65 @@ export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
     }
   }
 
-  async function handleAskDevAi(e: React.FormEvent) {
-    e.preventDefault();
-    if (!devInput.trim() || loading) return;
-    const prompt = devInput.trim();
+  function toggleVoice() {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      alert("La reconnaissance vocale n'est pas supportée sur ce navigateur.");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'fr-FR';
+    recognition.interimResults = false;
+
+    recognition.onstart = () => setIsListening(true);
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript;
+      if (transcript) {
+        executeDevPrompt(transcript);
+      }
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  }
+
+  async function executeDevPrompt(promptText: string, displayTitle?: string) {
+    if (!promptText.trim() || loading) return;
     setDevInput('');
-    setDevMessages((prev) => [...prev, { role: 'user', text: prompt }]);
+    setDevMessages((prev) => [...prev, { role: 'user', text: displayTitle || promptText }]);
     setLoading(true);
 
     const data = await callAdminApi({
       action: 'DEV_AI',
-      devPrompt: prompt,
-      targetFile: targetFile || undefined,
+      devPrompt: promptText,
+      targetFile: targetFile || 'ALL',
     });
+
     setDevMessages((prev) => [
       ...prev,
       { role: 'ai', text: data.reply || data.error || 'Erreur IA.' },
     ]);
     setLoading(false);
+
+    // Dès que la modification est terminée (par bouton ou chat), on génère une nouvelle idée !
+    await loadFiles();
+    await fetchNextIdea();
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    executeDevPrompt(devInput);
   }
 
   return (
@@ -177,32 +258,60 @@ export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
           </div>
         )}
 
-        {tab === 'dev' && (
+                {tab === 'dev' && (
           <div className="flex-1 flex flex-col overflow-hidden bg-[#FAF9F6]">
-            <div className="px-4 py-2.5 bg-white border-b border-stone-200 flex flex-wrap items-center gap-2">
-              <FileCode size={16} className="text-stone-500 shrink-0" />
+            <div className="px-4 py-2 bg-white border-b border-stone-200 flex items-center gap-2">
+              <FileCode size={15} className="text-stone-500 shrink-0" />
               <select
                 value={targetFile}
                 onChange={(e) => setTargetFile(e.target.value)}
-                className="flex-1 min-w-[200px] text-xs bg-stone-100 border border-stone-200 rounded-lg px-3 py-2 font-medium"
+                className="flex-1 text-xs bg-stone-100 border border-stone-200 rounded-lg px-2.5 py-1.5 font-medium"
               >
                 <option value="ALL">🌐 Tous les fichiers (Mode Autonome)</option>
-                <option value="">💬 Discussion simple</option>
                 {repoFiles.map((f) => (
                   <option key={f} value={f}>
                     📄 {f}
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => setTargetFile('ALL')}
-                className={`text-xs px-3 py-1.5 rounded-lg font-medium ${
-                  targetFile === 'ALL' ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-600'
-                }`}
-              >
-                Tout le projet
-              </button>
+            </div>
+
+            <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-amber-600 shrink-0" />
+                  <span className="truncate">
+                    {loadingIdea ? 'Recherche d’une idée...' : currentIdea ? currentIdea.titre : 'Boîte à idées IA'}
+                  </span>
+                </p>
+                {currentIdea && !loadingIdea && (
+                  <p className="text-[11px] text-amber-800/80 line-clamp-1 mt-0.5">{currentIdea.description}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={loading || loadingIdea}
+                  onClick={fetchNextIdea}
+                  className="p-1.5 rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-100"
+                >
+                  <RefreshCw size={14} className={loadingIdea ? 'animate-spin' : ''} />
+                </button>
+                {currentIdea && (
+                  <button
+                    type="button"
+                    disabled={loading || loadingIdea}
+                    onClick={() => {
+                      setTargetFile('ALL');
+                      executeDevPrompt(currentIdea.promptTechnique, `✨ Faire : ${currentIdea.titre}`);
+                    }}
+                    className="flex items-center gap-1 bg-stone-900 text-white text-xs font-medium px-3 py-1.5 rounded-lg hover:bg-stone-800"
+                  >
+                    <Wand2 size={13} className="text-amber-300" />
+                    <span>Faire</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -218,21 +327,32 @@ export function AdminPanel({ adminEmail, onClose }: AdminPanelProps) {
                   {m.text}
                 </div>
               ))}
-              {loading && <p className="text-xs text-amber-700 font-medium">Lecture et écriture sur GitHub...</p>}
+              {loading && <p className="text-xs text-amber-700 font-medium">Codage et déploiement en cours...</p>}
+              {isListening && <p className="text-xs text-red-600 font-medium">🎙️ Parle maintenant...</p>}
             </div>
 
-            <form onSubmit={handleAskDevAi} className="p-3 bg-white border-t border-stone-200 flex gap-2">
+            <form onSubmit={handleFormSubmit} className="p-3 bg-white border-t border-stone-200 flex gap-2 items-center">
+              <button
+                type="button"
+                onClick={toggleVoice}
+                disabled={loading}
+                className={`p-2.5 rounded-full ${
+                  isListening ? 'bg-red-600 text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
+              </button>
               <input
                 type="text"
                 value={devInput}
                 onChange={(e) => setDevInput(e.target.value)}
-                placeholder="Ex: Ajoute la recherche Pretnumerique dans la fiche d'un livre..."
+                placeholder="Écris ou dicte une fonctionnalité..."
                 className="flex-1 text-sm bg-stone-100 rounded-full px-4 py-2 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={loading}
-                className="bg-stone-900 text-white p-2.5 rounded-full hover:bg-stone-800 disabled:opacity-50"
+                className="bg-stone-900 text-white p-2.5 rounded-full hover:bg-stone-800"
               >
                 <Send size={16} />
               </button>

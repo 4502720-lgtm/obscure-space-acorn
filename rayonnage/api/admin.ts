@@ -35,6 +35,7 @@ export default async function handler(req: any, res: any) {
   const token = (process.env.GITHUB_TOKEN || '').trim();
   const ghBase = ['https://', 'api.', 'github.com'].join('');
   const ghApi = `${ghBase}/repos/${repo}`;
+  const branch = 'codespace-obscure-space-acorn-vp7g6x67656q3pxq';
   const ghHeaders = {
     Authorization: `Bearer ${token}`,
     Accept: 'application/vnd.github.v3+json',
@@ -93,7 +94,51 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ files });
     }
 
-    // 5. IA Copilote Dev (Mode Fichier Unique OU Mode Tous les Fichiers)
+    // 4 bis. Générer automatiquement une idée d'amélioration basée sur le code actuel
+    if (action === 'SUGGEST_IDEA') {
+      if (!token || !repo) {
+        return res.status(200).json({ idea: null });
+      }
+      const treeRes = await fetch(`${ghApi}/git/trees/${branch}?recursive=1`, { headers: ghHeaders });
+      const treeData = await treeRes.json();
+      const fileList = (treeData.tree || [])
+        .filter((f: any) => f.type === 'blob' && f.path.startsWith('rayonnage/src/'))
+        .map((f: any) => f.path);
+
+      const openrouterUrl = ['https://', 'openrouter.ai', '/api/v1/chat/completions'].join('');
+      const aiRes = await fetch(openrouterUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          messages: [
+            {
+              role: 'system',
+              content: `Tu es le Product Manager et Lead Dev de l'application "Rayonnage" (gestionnaire de bibliothèque personnelle).
+Voici les fichiers actuels du projet : ${fileList.join(', ')}.
+Propose UNE SEULE nouvelle idée de fonctionnalité utile, concrète et réalisable en React/Tailwind/Supabase qui n'existe pas encore dans l'app.
+Réponds UNIQUEMENT au format JSON strict suivant :
+{
+  "titre": "Titre court et accrocheur (max 6 mots)",
+  "description": "Explication en 1 phrase de ce que ça apporte à l'utilisateur",
+  "promptTechnique": "Instruction précise et complète pour que le développeur IA code cette fonctionnalité dans les fichiers du projet"
+}`,
+            },
+            { role: 'user', content: 'Donne-moi une nouvelle idée originale pour améliorer Rayonnage.' },
+          ],
+        }),
+      });
+
+      const aiData = await aiRes.json();
+      let raw = aiData.choices?.[0]?.message?.content || '';
+      raw = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const idea = JSON.parse(raw);
+      return res.status(200).json({ idea });
+    }
+
     if (action === 'DEV_AI' && devPrompt) {
       if (!token || !repo) {
         return res.status(200).json({ reply: 'Erreur : GITHUB_TOKEN ou GITHUB_REPO manquant sur Vercel.' });
