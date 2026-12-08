@@ -84,7 +84,7 @@ export default async function handler(req: any, res: any) {
       if (!repoInfoRes.ok) {
         return res.status(200).json({ files: [], error: `Erreur GitHub (${repo}): ${repoInfo.message}` });
       }
-      const branch = repoInfo.default_branch || 'main';
+      const branch = 'codespace-obscure-space-acorn-vp7g6x67656q3pxq';
       const treeRes = await fetch(`${ghApi}/git/trees/${branch}?recursive=1`, { headers: ghHeaders });
       const treeData = await treeRes.json();
       const files = (treeData.tree || [])
